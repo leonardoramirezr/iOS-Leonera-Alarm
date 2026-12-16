@@ -1,8 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// Fifteen seconds to ten minutes of mental arithmetic. It is the only way to turn the alarm off (also
-/// in advance, before it rings) or to unlock the settings while the alarm is enabled.
+/// Fifteen seconds to ten minutes of mental arithmetic, or three to a hundred operations. It is the
+/// only way to turn the alarm off (also in advance, before it rings) or to unlock the settings while
+/// the alarm is enabled.
 struct ChallengeView: View {
     let request: ChallengeRequest
 
@@ -65,7 +66,7 @@ struct ChallengeView: View {
     private var challengeView: some View {
         VStack(spacing: 16) {
             header
-            ProgressRing(fraction: challenge.fraction, remaining: challenge.remaining, running: challenge.isRunning(at: now))
+            ProgressRing(fraction: challenge.fraction, remaining: remainingCount, caption: ringCaption, isPaused: isPaused)
             status
             Text(challenge.problem.prompt)
                 .font(.system(size: 36, weight: .bold, design: .rounded))
@@ -83,7 +84,7 @@ struct ChallengeView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Saltar (−5 s)") {
+                Button(skipTitle) {
                     challenge.skip(now: Date())
                     input = ""
                 }
@@ -100,7 +101,7 @@ struct ChallengeView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.headline)
-                Text("\(request.duration.text) de cálculo mental, operaciones de \(request.difficulty.title). El tiempo solo corre mientras respondes bien.")
+                Text(rulesText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -119,8 +120,12 @@ struct ChallengeView: View {
                 Text("¡Sigue así!")
             } else if challenge.lastCorrectAt == nil {
                 Text("Responde la primera operación para empezar.")
-            } else {
+            } else if !challenge.rules.countsOperations {
                 Text("En pausa: responde para que el tiempo siga corriendo.").foregroundStyle(.orange)
+            } else if occurrence != nil {
+                Text("Sin aciertos: la alarma suena hasta tu siguiente respuesta correcta.").foregroundStyle(.orange)
+            } else {
+                Text("Responde la siguiente operación.")
             }
         }
         .font(.subheadline)
@@ -180,6 +185,37 @@ struct ChallengeView: View {
         .foregroundStyle(.white)
     }
 
+    private var rulesText: String {
+        switch request.goal {
+        case .time(let duration):
+            return "\(duration.text) de cálculo mental, operaciones de \(request.difficulty.title). El tiempo solo corre mientras respondes bien."
+        case .operations(let count):
+            return "Resuelve \(count.text) de \(request.difficulty.title). Cada error o salto resta una."
+        }
+    }
+
+    /// Whole seconds or operations still missing.
+    private var remainingCount: Int {
+        Int(challenge.remaining.rounded(.up))
+    }
+
+    private var ringCaption: String {
+        if challenge.rules.countsOperations {
+            return remainingCount == 1 ? "operación" : "operaciones"
+        }
+        return challenge.isRunning(at: now) ? "segundos" : "en pausa"
+    }
+
+    /// Only the clock of a time challenge pauses.
+    private var isPaused: Bool {
+        !challenge.rules.countsOperations && !challenge.isRunning(at: now)
+    }
+
+    private var skipTitle: String {
+        let penalty = Int(challenge.rules.skipPenalty)
+        return challenge.rules.countsOperations ? "Saltar (−\(penalty))" : "Saltar (−\(penalty) s)"
+    }
+
     private var title: String {
         switch request.purpose {
         case .wake: return "Reto para apagar la alarma"
@@ -231,9 +267,9 @@ struct ChallengeView: View {
             finish()
             return
         }
-        // Left idle during a wake-up challenge: the alarm comes back inside the app, at
-        // full volume, until the next correct answer.
-        if let occurrence, challenge.idleTime(at: date) >= challenge.rules.graceSeconds,
+        // Left idle during a wake-up challenge, whether it counts time or operations: the
+        // alarm comes back inside the app, at full volume, until the next correct answer.
+        if let occurrence, challenge.shouldRingAgain(at: date),
            let sound = controller.soundInfo(for: occurrence) {
             AlarmAudioPlayer.shared.ring(sound.file)
         }
@@ -260,7 +296,11 @@ struct ChallengeView: View {
         case .correct:
             flash = .correct
             AlarmAudioPlayer.shared.stop()
-            controller.challengeMadeProgress(request)
+            // The last operation of an operations challenge completes it right away
+            // (`finish` below), so there is no re-ring left to push back.
+            if !challenge.isComplete {
+                controller.challengeMadeProgress(request)
+            }
         case .wrong:
             flash = .wrong
             withAnimation(.default) { shakes += 1 }
@@ -293,8 +333,10 @@ struct ChallengeView: View {
 
 struct ProgressRing: View {
     var fraction: Double
-    var remaining: TimeInterval
-    var running: Bool
+    /// Seconds or operations still missing.
+    var remaining: Int
+    var caption: String
+    var isPaused: Bool
 
     var body: some View {
         ZStack {
@@ -308,12 +350,12 @@ struct ProgressRing: View {
                 .rotationEffect(.degrees(-90))
                 .animation(.linear(duration: 0.2), value: fraction)
             VStack(spacing: 2) {
-                Text("\(Int(remaining.rounded(.up)))")
+                Text("\(remaining)")
                     .font(.system(size: 44, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                Text(running ? "segundos" : "en pausa")
+                Text(caption)
                     .font(.caption)
-                    .foregroundStyle(running ? Color.secondary : Color.orange)
+                    .foregroundStyle(isPaused ? Color.orange : Color.secondary)
             }
         }
         .frame(width: 150, height: 150)

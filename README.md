@@ -5,7 +5,7 @@ An iPhone alarm (iOS 18 or later) built with **AlarmKit**, the alarm framework A
 - ⏰ **The same time every day, or a different time for each day** (for example, 6:30 on weekdays and 9:00 on weekends).
 - 🔊 **A different sound every day** so you don't get used to it: there are 90 sounds synthesized from scratch, all different from one another, and none repeats until all of them have been used (about three months).
 - 🚫 **No snooze.** The alarm has no snooze button, and if you stop it from the lock screen, with the hardware buttons, or by closing the app, **it rings again**.
-- 🧠 **To really turn it off you have to do mental math for 15 seconds to 10 minutes** (your choice). Time only moves forward while you answer correctly. You also choose the difficulty: operations with 1-, 2-, or 3-digit numbers.
+- 🧠 **To really turn it off you have to do mental math for 15 seconds to 10 minutes, or solve 3 to 100 operations** (your choice). Time only moves forward while you answer correctly. You also choose the difficulty: operations with 1-, 2-, or 3-digit numbers.
 - 🌙 **Already awake?** Starting 3 hours before it rings you can turn off that alarm by doing the same challenge from the app. Only that one occurrence is skipped.
 - 📈 **Wake-up statistics:** what time the alarm rang, what time you turned it off, and how long it took you, with averages, percentiles, and charts of how they have changed, by weekday or for the whole week, counting all time, the last year, month, or week.
 
@@ -26,7 +26,7 @@ It can be built in two ways: on **GitHub Actions** (no Mac needed), which signs 
 | A different sound every day | ✅ Yes | 90 custom sounds in a shuffled rotation. The same sound never plays two days in a row. |
 | No snooze, not even by closing the app | ✅ Yes, with a caveat | iOS **always** shows a control to stop the alarm and the hardware buttons stop it too; no app can remove that. Extreme Alarm handles it by making the alarm **ring again** (every minute and then further apart, for an hour) until you complete the challenge. Those repeats are already scheduled in iOS, so closing or killing the app does not stop them. |
 | Ring at full volume even if the volume is low | ⚠️ Partial | **During the challenge, yes:** if you stop answering correctly, the alarm rings again inside the app and raises the iPhone volume to the maximum (on its speaker). **With the iPhone locked, no:** AlarmKit rings at the iOS ringtone and alerts volume and no app can raise it; you have to leave it at the maximum and turn off "Change with Buttons". See [Volume](#volume). |
-| Turn it off with a 1-minute mental exercise | ✅ Yes | 1 minute of mental math (or 15 s to 10 min, if you choose); the clock pauses if you stop answering and each mistake subtracts 5 s. |
+| Turn it off with a 1-minute mental exercise | ✅ Yes | 1 minute of mental math (or 15 s to 10 min, or 3 to 100 operations, if you choose); the clock pauses if you stop answering and each mistake subtracts 5 s. |
 | Build without Xcode | ⚠️ Partial | **GitHub Actions: yes, with no Mac and no Xcode on your side.** **Locally:** you need a Mac with Xcode *installed* (you never open it and there is no `.xcodeproj`). Without Xcode installed it is not possible: the iOS SDK only ships inside Xcode. |
 | Install it from the iPhone | ✅ Yes, with the developer account | Every push signs the app **Ad Hoc** and publishes it on GitHub Pages: it installs from Safari on the iPhones registered in your Apple Developer account. See [Install from Safari](#install-from-safari-ad-hoc). |
 | Install it without the developer subscription | ⚠️ Yes, with limits | With your **free** Apple ID and Sideloadly, AltStore, or SideStore. The signature lasts **7 days** (it has to be renewed), at most 3 apps installed this way, and you need a computer (Windows or Mac) at least the first time. |
@@ -84,7 +84,8 @@ To listen to them without building the app: `make sounds` generates them as WAV 
 - **Duration** (also in the alarm settings): you have to accumulate **15 seconds to 10 minutes** (1 minute is the default). The duration only changes how much time you have to accumulate: the rules are the same and the operations keep getting harder throughout the whole challenge.
 - After each correct answer the clock runs for 15 s (25 s with 3 digits, which take longer); if you don't answer correctly again within that time it pauses. It can't be completed by waiting.
 - A mistake subtracts 5 s; skipping an operation does too.
-- If you go that same amount of time without a correct answer (15 s, or 25 s with 3 digits), **the alarm rings again inside the app**, at full volume, until your next correct answer (see [Volume](#volume)). The challenge to unlock the settings and the one to turn the alarm off early don't ring.
+- **Number of operations** (also in the alarm settings): turning on «Reto por número de operaciones» ("Challenge by number of operations") replaces the duration with a number of operations to solve, from **3 to 100** (10 is the default); the duration is kept but not used until you turn it off. The operations get harder the same way: simple ones first and the hardest at the end. Only correct answers count, never time; a mistake or a skipped operation subtracts one.
+- If you go that same amount of time without a correct answer (15 s, or 25 s with 3 digits), whether the challenge counts time or operations, **the alarm rings again inside the app**, at full volume, until your next correct answer (see [Volume](#volume)). The challenge to unlock the settings and the one to turn the alarm off early don't ring.
 - If you leave the app the challenge starts over, and if you close it, the alarm rings again in a little over a minute.
 
 ### Volume
@@ -109,7 +110,7 @@ The app explains the same thing in **«Volumen de la alarma»** ("Alarm volume")
 - If an AlarmKit alarm or a call interrupts the sound, it restarts on its own.
 
 ### Turning it off before it rings
-If you're already awake, starting **3 hours before** the alarm time, **«Próxima alarma»** ("Next alarm") shows the button **«Desactivarla con el reto de 1 minuto»** ("Turn it off with the 1-minute challenge") (or however many minutes you chose). It is the same challenge you'd do when it rings (same difficulty, same duration, and same rules, although here you can cancel it) and, when you complete it:
+If you're already awake, starting **3 hours before** the alarm time, **«Próxima alarma»** ("Next alarm") shows the button **«Desactivarla con el reto de 1 minuto»** ("Turn it off with the 1-minute challenge") (or the duration or number of operations you chose). It is the same challenge you'd do when it rings (same difficulty, same duration or number of operations, and same rules, although here you can cancel it) and, when you complete it:
 - That alarm no longer rings or rings again: its repeats are cancelled too.
 - **It is only turned off that once.** The other days' alarms stay the same and that same weekday rings again the following week (in the meantime the app shows the alarm as «Desactivada», "Turned off").
 - It doesn't count in the statistics, because it didn't ring.
@@ -131,9 +132,9 @@ Under the hood it's a one-time AlarmKit alarm; that day's weekly alarm is replac
 ### Locked settings
 The **«Bloquear cambios»** ("Lock changes") toggle (on by default) decides whether the settings get locked. When off, they never lock and you can change or turn off the alarm without the challenge. To turn it off while the settings are already locked you have to unlock them first; when you turn it back on you have 5 minutes before they lock.
 
-With locking on, while the alarm is on, **changing the time, the days, the challenge difficulty or duration, or turning it off also requires the challenge** (afterwards they stay unlocked for 5 minutes). The unlock challenge uses the difficulty you already had, but it always lasts 1 minute, whatever duration you chose for the alarm. That way you can't turn it off half-asleep from the settings. Turning it on is free and, when you do, you have 5 minutes to adjust the time, days, difficulty, and duration before it locks.
+With locking on, while the alarm is on, **changing the time, the days, the challenge difficulty, duration or number of operations, or turning it off also requires the challenge** (afterwards they stay unlocked for 5 minutes). The unlock challenge uses the difficulty you already had, but it always lasts 1 minute, whatever duration or number of operations you chose for the alarm. That way you can't turn it off half-asleep from the settings. Turning it on is free and, when you do, you have 5 minutes to adjust the time, days, difficulty, and duration or number of operations before it locks.
 
-**While the alarm is ringing** (or has already rung and the challenge is still pending, including the test), any change to the time, days, difficulty, challenge duration, or the toggle **is ignored**, even if the settings are unlocked. That way changing the time can't silence it or stop it from coming back: only the challenge turns it off.
+**While the alarm is ringing** (or has already rung and the challenge is still pending, including the test), any change to the time, days, difficulty, challenge duration or number of operations, or the toggle **is ignored**, even if the settings are unlocked. That way changing the time can't silence it or stop it from coming back: only the challenge turns it off.
 
 ### Statistics
 In **«Estadísticas»** ("Statistics", on the main screen) you choose three things, independent of one another, and any combination works:
@@ -319,7 +320,7 @@ With a **free Apple ID** you can sign apps for your own devices. The tools below
 | Display name | `CFBundleDisplayName` in [`Info.plist`](Info.plist) (`Extreme Alarm`, the name under the icon; the App Store name, `Extreme Alarm by Leonera Labs`, is set in App Store Connect) |
 | Version (local) | `VERSION=… make build` |
 | Repeats, session length, unlocking, how early it can be turned off | `AlarmRules` in [`src/Core/AlarmMath.swift`](src/Core/AlarmMath.swift) |
-| Penalties, time per answer, possible challenge durations | `ChallengeRules` and `ChallengeDuration` in [`src/Core/MathChallenge.swift`](src/Core/MathChallenge.swift) |
+| Penalties, time per answer, possible challenge durations and numbers of operations | `ChallengeRules`, `ChallengeDuration` and `ChallengeOperationCount` in [`src/Core/MathChallenge.swift`](src/Core/MathChallenge.swift) |
 | Operation types for each difficulty | `ProblemFactory` in [`src/Core/MathChallenge.swift`](src/Core/MathChallenge.swift) |
 | Statistics | [`src/Core/WakeStatistics.swift`](src/Core/WakeStatistics.swift) |
 | Sounds | `SOUNDS` list in [`scripts/generate_sounds.py`](scripts/generate_sounds.py) (each one must last less than 30 s) |

@@ -11,6 +11,7 @@ struct LogicTests {
         testSoundRotation()
         testProblems()
         testChallengeClock()
+        testOperationsChallenge()
         testOccurrences()
         testDaySchedules()
         testSessions()
@@ -164,7 +165,7 @@ struct LogicTests {
         }
         expect(state.isComplete, "the challenge can be completed")
         expect(answers == 11, "answering every 5 s takes the expected time (took \(answers) answers)")
-        expect(state.progress == state.rules.requiredSeconds, "progress is capped")
+        expect(state.progress == state.rules.target, "progress is capped")
         expect(state.submit("1", now: now) == .finished, "no answers after finishing")
 
         state.restart(now: now)
@@ -184,17 +185,17 @@ struct LogicTests {
         expect(ChallengeRules(difficulty: .threeDigits).graceSeconds > ChallengeRules().graceSeconds,
                "three-digit operations get more time per answer")
 
-        expect(ChallengeRules().requiredSeconds == 60, "one minute by default")
+        expect(ChallengeRules().target == 60 && ChallengeRules().goal == .time(.oneMinute), "one minute by default")
         for duration in ChallengeDuration.allCases {
-            let rules = ChallengeRules(difficulty: .oneDigit, duration: duration)
-            expect(rules.requiredSeconds == duration.seconds && rules.graceSeconds == 15,
+            let rules = ChallengeRules(difficulty: .oneDigit, goal: .time(duration))
+            expect(rules.target == duration.seconds && rules.graceSeconds == 15,
                    "\(duration.title) only changes how long it lasts")
             var long = ChallengeState(rules: rules, now: start, seed: 11)
             var clock = start
             var count = 0
             var levels = Set<Int>()
             while !long.isComplete && count < 200 {
-                levels.insert(long.problem.prompt.filter { $0 == "×" || $0 == "+" || $0 == "−" }.count)
+                levels.insert(operatorCount(long.problem.prompt))
                 _ = long.submit(String(long.problem.answer), now: clock)
                 clock = clock.addingTimeInterval(5)
                 long.tick(now: clock)
@@ -211,6 +212,110 @@ struct LogicTests {
         expect(ChallengeDuration.fifteenSeconds.text == "15 segundos" && ChallengeDuration.oneMinute.text == "1 minuto"
                && ChallengeDuration.threeMinutes.text == "3 minutos", "duration texts")
         expect(ChallengeDuration.settingsUnlock.seconds == 60, "unlocking the settings always takes 1 minute")
+    }
+
+    /// How many operators a prompt has: 1 for the simplest operations, up to 3.
+    static func operatorCount(_ prompt: String) -> Int {
+        prompt.filter { $0 == "×" || $0 == "+" || $0 == "−" }.count
+    }
+
+    static func testOperationsChallenge() {
+        let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let rules = ChallengeRules(difficulty: .twoDigits, goal: .operations(.five))
+        expect(rules.countsOperations && !ChallengeRules().countsOperations, "only an operations goal counts operations")
+        expect(rules.target == 5 && rules.wrongPenalty == 1 && rules.skipPenalty == 1, "a mistake or a skip costs one operation")
+        for difficulty in ChallengeDifficulty.allCases {
+            expect(ChallengeRules(difficulty: difficulty, goal: .operations(.ten)).graceSeconds
+                   == ChallengeRules(difficulty: difficulty).graceSeconds,
+                   "\(difficulty) gives the same time per answer as the time challenge")
+        }
+
+        var state = ChallengeState(rules: rules, now: start, seed: 5)
+        var now = start.addingTimeInterval(600)
+        state.tick(now: now)
+        expect(state.progress == 0 && state.remaining == 5, "waiting never counts")
+        expect(!state.shouldRingAgain(at: start.addingTimeInterval(rules.graceSeconds - 1)), "no ring before the first grace period")
+        expect(state.shouldRingAgain(at: start.addingTimeInterval(rules.graceSeconds)),
+               "the alarm rings again if the first operation is not answered in time")
+
+        expect(state.submit(String(state.problem.answer), now: now) == .correct, "correct answer accepted")
+        expect(state.progress == 1 && state.remaining == 4 && abs(state.fraction - 0.2) < 0.001, "a correct answer counts one operation")
+        expect(!state.shouldRingAgain(at: now.addingTimeInterval(rules.graceSeconds - 1)), "a correct answer silences the alarm")
+        expect(state.isRunning(at: now.addingTimeInterval(1)), "answering well")
+        state.tick(now: now.addingTimeInterval(300))
+        expect(state.progress == 1, "time does not count")
+        expect(state.shouldRingAgain(at: now.addingTimeInterval(rules.graceSeconds)),
+               "the alarm rings again after the grace period without a correct answer")
+
+        now = now.addingTimeInterval(300)
+        expect(state.submit(String(state.problem.answer + 1), now: now) == .wrong, "wrong answer rejected")
+        expect(state.progress == 0 && state.mistakes == 1, "a mistake costs one operation")
+        _ = state.submit(String(state.problem.answer + 1), now: now)
+        expect(state.progress == 0, "never below zero")
+        expect(state.shouldRingAgain(at: now), "a wrong answer does not silence the alarm")
+        _ = state.submit(String(state.problem.answer), now: now)
+        state.skip(now: now)
+        expect(state.progress == 0 && state.skipped == 1, "skipping costs one operation")
+
+        var answers = 0
+        while !state.isComplete && answers < 100 {
+            expect(!state.shouldRingAgain(at: now) || answers == 0, "answering keeps the alarm quiet")
+            _ = state.submit(String(state.problem.answer), now: now)
+            now = now.addingTimeInterval(5)
+            answers += 1
+        }
+        expect(state.isComplete && answers == 5 && state.progress == 5, "five correct answers complete it (took \(answers))")
+        expect(!state.shouldRingAgain(at: now.addingTimeInterval(600)), "a completed challenge never rings")
+        expect(state.submit("1", now: now) == .finished, "no answers after finishing")
+        state.restart(now: now)
+        expect(state.progress == 0 && !state.isComplete && state.lastCorrectAt == nil, "restart starts over")
+
+        // Like the time challenge: simple operations first and the hardest ones at the end.
+        for count in ChallengeOperationCount.allCases {
+            for difficulty in ChallengeDifficulty.allCases {
+                let rules = ChallengeRules(difficulty: difficulty, goal: .operations(count))
+                var run = ChallengeState(rules: rules, now: start, seed: UInt64(count.rawValue))
+                var clock = start
+                var levels: [Int] = []
+                while !run.isComplete && levels.count < 500 {
+                    levels.append(operatorCount(run.problem.prompt))
+                    expect(operands(run.problem.prompt).allSatisfy { String($0).count <= difficulty.rawValue },
+                           "the challenge uses the chosen difficulty: \(run.problem.prompt)")
+                    // Slow answers count the same.
+                    clock = clock.addingTimeInterval(40)
+                    _ = run.submit(String(run.problem.answer), now: clock)
+                }
+                expect(run.isComplete && levels.count == count.rawValue && run.solved == count.rawValue,
+                       "\(count.text) take \(count.rawValue) correct answers (took \(levels.count))")
+                guard difficulty == .oneDigit else { continue }
+                expect(levels.first == 1, "\(count.text) start with a simple operation")
+                if count.rawValue >= 5 {
+                    expect(levels.suffix(2).max()! >= 2, "\(count.text) end with harder operations: \(levels)")
+                }
+                if count.rawValue >= 10 {
+                    let half = levels.count / 2
+                    let early = Double(levels.prefix(half).reduce(0, +)) / Double(half)
+                    let late = Double(levels.suffix(half).reduce(0, +)) / Double(half)
+                    expect(early < late && levels.suffix(half).max() == 3,
+                           "\(count.text) get harder toward the end (\(early) then \(late))")
+                }
+            }
+        }
+
+        expect(ChallengeOperationCount.allCases.map(\.rawValue) == [3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100],
+               "from 3 to 100 operations")
+        expect(ChallengeGoal.operations(.ten).text == "10 operaciones" && ChallengeGoal.time(.oneMinute).text == "1 minuto",
+               "goal texts")
+        expect(ChallengeGoal.settingsUnlock == .time(.oneMinute), "unlocking the settings always takes 1 minute of time")
+
+        var settings = AlarmSettings()
+        expect(settings.challengeMode == .time && settings.challengeGoal == .time(.oneMinute), "the challenge counts time by default")
+        settings.challengeDuration = .fiveMinutes
+        settings.challengeMode = .operations
+        settings.operationCount = .twenty
+        expect(settings.challengeGoal == .operations(.twenty), "counting operations replaces the duration")
+        settings.challengeMode = .time
+        expect(settings.challengeGoal == .time(.fiveMinutes), "turning it off brings back the duration")
     }
 
     static func schedule(_ weekdays: Set<Int>, _ hour: Int, _ minute: Int) -> [Int: AlarmTime] {
@@ -528,6 +633,19 @@ struct LogicTests {
         var longer = state
         longer.settings.challengeDuration = .threeMinutes
         expect(try! JSONDecoder().decode(VigiliaState.self, from: JSONEncoder().encode(longer)) == longer, "the duration is saved")
+        expect(old?.settings.challengeMode == .time && old?.settings.operationCount == .ten,
+               "settings saved before the number of operations existed count time")
+        var counted = longer
+        counted.settings.challengeMode = .operations
+        counted.settings.operationCount = .fifty
+        let reloaded = try! JSONDecoder().decode(VigiliaState.self, from: JSONEncoder().encode(counted))
+        expect(reloaded == counted && reloaded.settings.challengeGoal == .operations(.fifty),
+               "the number of operations is saved, and so is the duration")
+        let unknownMode = Data(#"{"settings":{"isEnabled":true,"weekdays":[2],"challengeMode":"steps","operationCount":7}}"#.utf8)
+        let decodedMode = try? JSONDecoder().decode(VigiliaState.self, from: unknownMode)
+        expect(decodedMode?.settings.isEnabled == true && decodedMode?.settings.challengeMode == .time
+               && decodedMode?.settings.operationCount == .ten,
+               "an unknown mode or number of operations does not lose the alarm")
     }
 
     static func testHistory() {

@@ -13,19 +13,19 @@ struct ChallengeRequest: Identifiable, Equatable {
     let id = UUID()
     let purpose: Purpose
     let difficulty: ChallengeDifficulty
-    let duration: ChallengeDuration
+    let goal: ChallengeGoal
 
     /// Every challenge uses the difficulty already chosen. Waking up and turning the
-    /// alarm off in advance last the chosen duration; unlocking the settings always
-    /// lasts `ChallengeDuration.settingsUnlock`.
+    /// alarm off in advance take the chosen duration or number of operations;
+    /// unlocking the settings always takes `ChallengeGoal.settingsUnlock`.
     init(purpose: Purpose, settings: AlarmSettings) {
         self.purpose = purpose
         difficulty = settings.difficulty
-        duration = purpose == .unlockSettings ? .settingsUnlock : settings.challengeDuration
+        goal = purpose == .unlockSettings ? .settingsUnlock : settings.challengeGoal
     }
 
     var rules: ChallengeRules {
-        ChallengeRules(difficulty: difficulty, duration: duration)
+        ChallengeRules(difficulty: difficulty, goal: goal)
     }
 }
 
@@ -259,6 +259,15 @@ final class AlarmController: ObservableObject {
 
     func setChallengeDuration(_ duration: ChallengeDuration) {
         changeChallenge { $0.challengeDuration = duration }
+    }
+
+    /// Counting operations replaces the duration (and back), keeping both values.
+    func setChallengeMode(_ mode: ChallengeMode) {
+        changeChallenge { $0.challengeMode = mode }
+    }
+
+    func setOperationCount(_ count: ChallengeOperationCount) {
+        changeChallenge { $0.operationCount = count }
     }
 
     /// Only the challenge changes, so the alarms in iOS stay as they are. Like

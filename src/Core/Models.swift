@@ -38,12 +38,24 @@ struct AlarmSettings: Equatable {
     }
     var difficulty = ChallengeDifficulty.twoDigits
     var challengeDuration = ChallengeDuration.oneMinute
+    /// Whether the alarm's challenge lasts `challengeDuration` or `operationCount`
+    /// operations. The one not chosen is kept for when it is chosen again.
+    var challengeMode = ChallengeMode.time
+    var operationCount = ChallengeOperationCount.ten
+
+    /// What turning the alarm off takes, when it rings or in advance.
+    var challengeGoal: ChallengeGoal {
+        switch challengeMode {
+        case .time: return .time(challengeDuration)
+        case .operations: return .operations(operationCount)
+        }
+    }
 }
 
 extension AlarmSettings: Codable {
     private enum CodingKeys: String, CodingKey {
         case isEnabled, hour, minute, weekdays, sameTimeEveryDay, dayTimes, locksSettings, dayOverride
-        case difficulty, challengeDuration
+        case difficulty, challengeDuration, challengeMode, operationCount
     }
 
     // Every key is optional so that settings saved by older versions keep loading.
@@ -66,6 +78,9 @@ extension AlarmSettings: Codable {
            let duration = ChallengeDuration(rawValue: (1...10).contains(saved) ? saved * 60 : saved) {
             challengeDuration = duration
         }
+        // Unknown values (saved by a newer version) keep the defaults.
+        challengeMode = (try? container.decodeIfPresent(ChallengeMode.self, forKey: .challengeMode)) ?? challengeMode
+        operationCount = (try? container.decodeIfPresent(ChallengeOperationCount.self, forKey: .operationCount)) ?? operationCount
     }
 }
 
