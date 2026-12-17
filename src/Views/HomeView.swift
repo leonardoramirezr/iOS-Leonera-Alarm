@@ -97,8 +97,24 @@ struct HomeView: View {
             }
             DifficultyPicker(selection: difficultyBinding)
                 .disabled(!isEditable)
-            DurationPicker(selection: durationBinding)
-                .disabled(!isEditable)
+            Toggle(isOn: countsOperationsBinding) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Reto por número de operaciones", systemImage: "list.number")
+                    Text(settings.challengeMode == .operations
+                         ? "El reto termina al resolver las operaciones que elijas; ya no se usa la duración."
+                         : "Actívalo para elegir cuántas operaciones resolver en vez de cuánto tiempo.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!isEditable)
+            if settings.challengeMode == .operations {
+                OperationCountPicker(selection: operationCountBinding)
+                    .disabled(!isEditable)
+            } else {
+                DurationPicker(selection: durationBinding)
+                    .disabled(!isEditable)
+            }
             Toggle(isOn: locksSettingsBinding) {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Bloquear cambios", systemImage: "lock.fill")
@@ -117,7 +133,7 @@ struct HomeView: View {
                 Button {
                     controller.requestUnlock()
                 } label: {
-                    Label("Desbloquear con el reto de \(ChallengeDuration.settingsUnlock.text)", systemImage: "lock.fill")
+                    Label("Desbloquear con el reto de \(ChallengeGoal.settingsUnlock.text)", systemImage: "lock.fill")
                 }
             } else if settings.isEnabled, settings.locksSettings, let until = controller.state.settingsUnlockedUntil, until > controller.now {
                 Label("Desbloqueada hasta las \(until.formatted(date: .omitted, time: .shortened))", systemImage: "lock.open.fill")
@@ -151,7 +167,7 @@ struct HomeView: View {
                     Button {
                         controller.requestEarlyDismissal()
                     } label: {
-                        Label("Desactivarla con el reto de \(controller.state.settings.challengeDuration.text)", systemImage: "moon.zzz.fill")
+                        Label("Desactivarla con el reto de \(controller.state.settings.challengeGoal.text)", systemImage: "moon.zzz.fill")
                     }
                 }
             } else {
@@ -281,6 +297,7 @@ struct HomeView: View {
                     Text("• No existe posponer. Si la detienes desde la pantalla bloqueada o con los botones, vuelve a sonar cada minuto y luego más espaciado durante una hora.")
                     Text("• Para apagarla de verdad abre Extreme Alarm (botón «Resolver reto») y haz el reto de cálculo mental. El tiempo solo avanza mientras respondes bien y cada error resta 5 segundos.")
                     Text("• Eliges la dificultad del reto (operaciones con números de 1, 2 o 3 dígitos) y cuánto dura: de 15 segundos a 10 minutos.")
+                    Text("• Con «Reto por número de operaciones» eliges cuántas resolver (de 3 a 100) en lugar de la duración; cada error o salto resta una. Igual que por tiempo, empiezan sencillas y las más difíciles quedan al final.")
                     Text("• Con «Cambiar siguiente alarma» eliges otra hora solo para la próxima alarma; ese día suena solo a esa hora y los demás días siguen igual.")
                     Text("• Desde 3 horas antes de que suene puedes desactivar esa alarma haciendo el mismo reto desde la app. Solo se salta esa vez; las siguientes suenan como siempre.")
                     Text("• Si durante el reto te quedas 15 s sin acertar (25 s con 3 dígitos), la alarma vuelve a sonar dentro de la app hasta tu siguiente respuesta correcta, a todo volumen en la bocina del iPhone aunque lo hayas bajado.")
@@ -414,6 +431,41 @@ struct HomeView: View {
         Binding(
             get: { controller.state.settings.challengeDuration },
             set: { controller.setChallengeDuration($0) })
+    }
+
+    private var countsOperationsBinding: Binding<Bool> {
+        Binding(
+            get: { controller.state.settings.challengeMode == .operations },
+            set: { controller.setChallengeMode($0 ? .operations : .time) })
+    }
+
+    private var operationCountBinding: Binding<ChallengeOperationCount> {
+        Binding(
+            get: { controller.state.settings.operationCount },
+            set: { controller.setOperationCount($0) })
+    }
+}
+
+struct OperationCountPicker: View {
+    @Binding var selection: ChallengeOperationCount
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker(selection: $selection) {
+                ForEach(ChallengeOperationCount.allCases) { count in
+                    Text(count.title).tag(count)
+                }
+            } label: {
+                Label("Operaciones a resolver", systemImage: "number")
+                    .foregroundStyle(isEnabled ? Color.primary : Color.secondary)
+            }
+            .pickerStyle(.menu)
+            Text("Respuestas correctas para completar el reto; cada error o salto resta una.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
     }
 }
 

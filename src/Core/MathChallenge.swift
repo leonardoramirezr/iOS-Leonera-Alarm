@@ -49,8 +49,8 @@ enum ChallengeDuration: Int, Codable, CaseIterable, Identifiable {
 
     var id: Int { rawValue }
 
-    /// Unlocking the settings (days, time, difficulty, duration) always takes one
-    /// minute, whatever duration the alarm's challenge has.
+    /// Unlocking the settings (days, time, difficulty, duration, number of operations)
+    /// always takes one minute, whatever the alarm's challenge is.
     static let settingsUnlock = ChallengeDuration.oneMinute
 
     var seconds: TimeInterval { TimeInterval(rawValue) }
@@ -62,6 +62,65 @@ enum ChallengeDuration: Int, Codable, CaseIterable, Identifiable {
     var text: String {
         if rawValue < 60 { return "\(rawValue) segundos" }
         return rawValue == 60 ? "1 minuto" : "\(rawValue / 60) minutos"
+    }
+}
+
+/// How many operations the challenge has to count when it is completed by solving
+/// operations instead of by time. The raw value is the number of operations.
+enum ChallengeOperationCount: Int, Codable, CaseIterable, Identifiable {
+    case three = 3
+    case five = 5
+    case ten = 10
+    case fifteen = 15
+    case twenty = 20
+    case twentyFive = 25
+    case thirty = 30
+    case forty = 40
+    case fifty = 50
+    case sixty = 60
+    case eighty = 80
+    case hundred = 100
+
+    var id: Int { rawValue }
+
+    /// Short label for the picker.
+    var title: String { "\(rawValue)" }
+
+    /// For sentences: "10 operaciones".
+    var text: String { "\(rawValue) operaciones" }
+}
+
+/// What completes the alarm's challenge: time answering correctly or a number of
+/// operations. The other setting is kept, but not used, until it is chosen again.
+enum ChallengeMode: String, Codable, CaseIterable {
+    case time
+    case operations
+}
+
+/// What one challenge needs to be completed.
+enum ChallengeGoal: Equatable {
+    /// Time answering correctly: the clock only runs while answering well.
+    case time(ChallengeDuration)
+    /// Correct answers. Time does not count.
+    case operations(ChallengeOperationCount)
+
+    /// Unlocking the settings always takes one minute, whatever the alarm's challenge is.
+    static let settingsUnlock = ChallengeGoal.time(.settingsUnlock)
+
+    /// How much progress completes it: seconds or operations.
+    var target: Double {
+        switch self {
+        case .time(let duration): return duration.seconds
+        case .operations(let count): return Double(count.rawValue)
+        }
+    }
+
+    /// For sentences: "1 minuto", "10 operaciones".
+    var text: String {
+        switch self {
+        case .time(let duration): return duration.text
+        case .operations(let count): return count.text
+        }
     }
 }
 
@@ -187,31 +246,53 @@ enum ProblemFactory {
 
 struct ChallengeRules: Equatable {
     var difficulty: ChallengeDifficulty
-    var requiredSeconds: TimeInterval = 60
-    /// After each correct answer the clock keeps running this long, then pauses.
+    var goal: ChallengeGoal
+    /// After each correct answer the clock of a time challenge keeps running this long,
+    /// then pauses. In every challenge, the alarm comes back inside the app once this
+    /// much time passes without a correct answer (see `ChallengeState.shouldRingAgain`).
     var graceSeconds: TimeInterval
-    var wrongPenalty: TimeInterval = 5
-    var skipPenalty: TimeInterval = 5
+    /// What a mistake and a skipped operation cost, in the goal's unit: seconds of a
+    /// time challenge or operations of an operations challenge.
+    var wrongPenalty: Double
+    var skipPenalty: Double
 
-    init(difficulty: ChallengeDifficulty = .twoDigits, duration: ChallengeDuration = .oneMinute) {
+    init(difficulty: ChallengeDifficulty = .twoDigits, goal: ChallengeGoal = .time(.oneMinute)) {
         self.difficulty = difficulty
-        requiredSeconds = duration.seconds
-        // Three-digit operations take longer to work out, and the alarm comes back
-        // inside the app once this much time passes without a correct answer.
+        self.goal = goal
+        // Three-digit operations take longer to work out.
         graceSeconds = difficulty == .threeDigits ? 25 : 15
+        switch goal {
+        case .time:
+            wrongPenalty = 5
+            skipPenalty = 5
+        case .operations:
+            wrongPenalty = 1
+            skipPenalty = 1
+        }
+    }
+
+    /// The progress that completes the challenge: seconds or operations.
+    var target: Double { goal.target }
+
+    var countsOperations: Bool {
+        if case .operations = goal { return true }
+        return false
     }
 }
 
-/// One to ten minutes of mental arithmetic. The clock only advances while the
-/// person keeps answering correctly, so it cannot be completed by waiting. Operations
-/// get harder as the clock advances, whatever the duration.
+/// Fifteen seconds to ten minutes of mental arithmetic, or three to a hundred
+/// operations. A time challenge's clock only advances while the person keeps answering
+/// correctly, and an operations challenge only counts correct answers, so neither can
+/// be completed by waiting. Operations get harder as the challenge advances, whatever
+/// its length: the simple ones come first and the hardest ones at the end.
 struct ChallengeState {
     enum Outcome: Equatable {
         case correct, wrong, invalid, finished
     }
 
     let rules: ChallengeRules
-    private(set) var progress: TimeInterval = 0
+    /// Seconds accumulated or operations counted, depending on `rules.goal`.
+    private(set) var progress: Double = 0
     private(set) var problem: MathProblem
     private(set) var solved = 0
     private(set) var mistakes = 0
@@ -230,10 +311,13 @@ struct ChallengeState {
         rng = generator
     }
 
-    var isComplete: Bool { progress >= rules.requiredSeconds }
-    var remaining: TimeInterval { max(0, rules.requiredSeconds - progress) }
-    var fraction: Double { min(1, progress / rules.requiredSeconds) }
+    var isComplete: Bool { progress >= rules.target }
+    /// Seconds or operations still missing.
+    var remaining: Double { max(0, rules.target - progress) }
+    var fraction: Double { min(1, progress / rules.target) }
 
+    /// The last correct answer was less than `rules.graceSeconds` ago: the clock of a
+    /// time challenge is running.
     func isRunning(at now: Date) -> Bool {
         guard !isComplete, let lastCorrectAt else { return false }
         return now.timeIntervalSince(lastCorrectAt) < rules.graceSeconds
@@ -244,12 +328,20 @@ struct ChallengeState {
         now.timeIntervalSince(lastCorrectAt ?? startedAt)
     }
 
+    /// No correct answer for `rules.graceSeconds`, whatever the goal: during a wake-up
+    /// challenge the alarm rings again inside the app until the next correct answer.
+    func shouldRingAgain(at now: Date) -> Bool {
+        !isComplete && idleTime(at: now) >= rules.graceSeconds
+    }
+
+    /// Advances the clock of a time challenge. Time never counts toward an operations
+    /// challenge.
     mutating func tick(now: Date) {
         defer { lastTick = max(lastTick, now) }
-        guard !isComplete, let lastCorrectAt else { return }
+        guard !rules.countsOperations, !isComplete, let lastCorrectAt else { return }
         let end = min(now, lastCorrectAt.addingTimeInterval(rules.graceSeconds))
         if end > lastTick {
-            progress = min(rules.requiredSeconds, progress + end.timeIntervalSince(lastTick))
+            progress = min(rules.target, progress + end.timeIntervalSince(lastTick))
         }
     }
 
@@ -260,7 +352,12 @@ struct ChallengeState {
         if value == problem.answer {
             solved += 1
             lastCorrectAt = now
-            nextProblem()
+            if rules.countsOperations {
+                progress = min(rules.target, progress + 1)
+            }
+            if !isComplete {
+                nextProblem()
+            }
             return .correct
         }
         mistakes += 1
