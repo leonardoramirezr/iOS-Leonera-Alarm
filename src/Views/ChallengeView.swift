@@ -55,6 +55,8 @@ struct ChallengeView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, !finished {
                 restart(because: "Saliste de la app: el reto empezó de nuevo.")
+                // A wake-up challenge left halfway: the alarm keeps ringing from the background.
+                controller.challengeWasLeft(request)
             }
         }
         .sensoryFeedback(.success, trigger: challenge.solved)
