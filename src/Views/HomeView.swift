@@ -10,6 +10,8 @@ struct HomeView: View {
             Form {
                 if controller.authorization != .authorized {
                     permissionSection
+                } else if controller.usesAlarmKit, controller.nudgeAuthorization != .authorized {
+                    nudgePermissionSection
                 }
                 alarmSection
                 upcomingSection
@@ -55,6 +57,28 @@ struct HomeView: View {
                 }
                 Button("Permitir alarmas") {
                     Task { _ = await controller.ensureAuthorized() }
+                }
+            }
+        }
+    }
+
+    /// With AlarmKit the alarms don't need notifications, but what comes right after
+    /// stopping one without the challenge does (see `WakeNudges`).
+    private var nudgePermissionSection: some View {
+        Section {
+            Label("Si detienes la alarma sin hacer el reto, Extreme Alarm te manda al instante notificaciones urgentes con sonido hasta que vuelva a sonar. Para eso necesita permiso de notificaciones.",
+                  systemImage: "bell.badge.fill")
+            if controller.nudgeAuthorization == .denied {
+                Text("Actívalas en Ajustes > Extreme Alarm > Notificaciones, con «Notificaciones urgentes» activado.")
+                    .foregroundStyle(.secondary)
+                Button("Abrir Ajustes") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+            } else {
+                Button("Permitir notificaciones") {
+                    controller.requestNudgeAuthorization()
                 }
             }
         }
@@ -228,7 +252,7 @@ struct HomeView: View {
         } header: {
             Text("Volumen de la alarma")
         } footer: {
-            Text("Compruébalo con «Probar» y el iPhone bloqueado. Dentro de la app, si durante el reto te quedas 15 s sin acertar (25 s con 3 dígitos), la alarma vuelve a sonar a todo volumen en la bocina del iPhone aunque lo hayas bajado (con audífonos, al volumen que tengas).")
+            Text("Compruébalo con «Probar» y el iPhone bloqueado. Dentro de la app, si durante el reto te quedas 15 s sin acertar (25 s con 3 dígitos), la alarma vuelve a sonar a todo volumen en la bocina del iPhone aunque lo hayas bajado (con audífonos, al volumen que tengas). Si la detienes sin hacer el reto o sales del reto, la app sigue sonando en segundo plano, aunque el iPhone esté en silencio, hasta que la abras.")
         }
     }
 
@@ -295,13 +319,14 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("• Cada día suena un sonido distinto para que no te acostumbres.")
                     Text("• No existe posponer. Si la detienes desde la pantalla bloqueada o con los botones, vuelve a sonar cada minuto y luego más espaciado durante una hora.")
+                    Text("• Y no te deja ese minuto en paz: a los 2 segundos llega una notificación urgente con sonido (y otra cada 20 segundos), y la app sigue sonando por su cuenta, aunque el iPhone esté en silencio, hasta que la abras.")
                     Text("• Para apagarla de verdad abre Extreme Alarm (botón «Resolver reto») y haz el reto de cálculo mental. El tiempo solo avanza mientras respondes bien y cada error resta 5 segundos.")
                     Text("• Eliges la dificultad del reto (operaciones con números de 1, 2 o 3 dígitos) y cuánto dura: de 15 segundos a 10 minutos.")
                     Text("• Con «Reto por número de operaciones» eliges cuántas resolver (de 3 a 100) en lugar de la duración; cada error o salto resta una. Igual que por tiempo, empiezan sencillas y las más difíciles quedan al final.")
                     Text("• Con «Cambiar siguiente alarma» eliges otra hora solo para la próxima alarma; ese día suena solo a esa hora y los demás días siguen igual.")
                     Text("• Desde 3 horas antes de que suene puedes desactivar esa alarma haciendo el mismo reto desde la app. Solo se salta esa vez; las siguientes suenan como siempre.")
                     Text("• Si durante el reto te quedas 15 s sin acertar (25 s con 3 dígitos), la alarma vuelve a sonar dentro de la app hasta tu siguiente respuesta correcta, a todo volumen en la bocina del iPhone aunque lo hayas bajado.")
-                    Text("• Si sales de la app durante el reto, empieza de nuevo; si la cierras, la alarma vuelve a sonar en poco más de un minuto.")
+                    Text("• Si sales de la app durante el reto, empieza de nuevo y la alarma sigue sonando desde la app hasta que vuelvas; si la cierras, la alarma vuelve a sonar en poco más de un minuto.")
                     if controller.usesAlarmKit {
                         Text("• Las alarmas viven en iOS (AlarmKit): suenan aunque cierres la app, reinicies el iPhone o esté en silencio o en Concentración.")
                     } else {

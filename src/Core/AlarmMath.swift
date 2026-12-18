@@ -10,6 +10,14 @@ enum AlarmRules {
     static let maxSessionLength: TimeInterval = 2 * 60 * 60
     /// While the challenge is open, the next re-ring is always at most this far away.
     static let watchdogDelay: TimeInterval = 75
+    /// Seconds after the alarm is stopped without the challenge (or the challenge is left)
+    /// at which an urgent notification with the day's sound arrives, while the re-ring is
+    /// on its way. The re-rings themselves stay at least a minute apart: AlarmKit alarms
+    /// that ring in the same minute can stay silent.
+    static let nudgeOffsets: [TimeInterval] = [2, 20, 40, 60]
+    /// After that, the app keeps ringing on its own in the background at most this long
+    /// (every new stop starts it over), unless it is opened first.
+    static let backgroundRingLimit: TimeInterval = 10 * 60
     /// The alarm may fire a moment before the app's clock says it should.
     static let earlyTolerance: TimeInterval = 20
     static let settingsUnlockDuration: TimeInterval = 5 * 60

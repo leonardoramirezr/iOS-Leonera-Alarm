@@ -11,11 +11,11 @@ import UserNotifications
 /// - It plays its sound once (28 s); the re-ring every minute makes up for it.
 ///
 /// Swiping the notification away (`customDismissAction`) counts as stopping the alarm
-/// from the system UI; tapping it or «Resolver reto» opens the challenge.
+/// from the system UI; tapping it or «Resolver reto» opens the challenge. The same goes
+/// for the nudges (`WakeNudges`), which this class handles as the notification center's
+/// delegate.
 @MainActor
 final class NotificationAlarmBackend: NSObject, AlarmBackend, UNUserNotificationCenterDelegate {
-    private static let categoryID = "vigilia.alarm"
-    private static let challengeActionID = "vigilia.challenge"
     private static let authorizationKey = "vigilia.notificationAuthorization"
     /// The sounds last 28 s: that long after it is delivered, a notification is ringing.
     private static let ringDuration: TimeInterval = 30
@@ -41,34 +41,14 @@ final class NotificationAlarmBackend: NSObject, AlarmBackend, UNUserNotification
         authorization = UserDefaults.standard.bool(forKey: Self.authorizationKey) ? .authorized : .notDetermined
         super.init()
         center.delegate = self
-        let challenge = UNNotificationAction(
-            identifier: Self.challengeActionID,
-            title: "Resolver reto",
-            options: [.foreground],
-            icon: UNNotificationActionIcon(systemImageName: "brain.head.profile"))
-        center.setNotificationCategories([
-            UNNotificationCategory(
-                identifier: Self.categoryID, actions: [challenge], intentIdentifiers: [], options: [.customDismissAction]),
-        ])
+        AppNotifications.registerCategory(on: center)
         Task { _ = await self.updateAuthorization() }
     }
 
     // MARK: - Authorization
 
     func updateAuthorization() async -> AlarmAuthorization {
-        let settings = await center.notificationSettings()
-        let updated: AlarmAuthorization
-        switch settings.authorizationStatus {
-        case .authorized, .ephemeral:
-            updated = .authorized
-        case .denied:
-            updated = .denied
-        case .notDetermined, .provisional:
-            // Provisional notifications arrive silently: not good enough for an alarm.
-            updated = .notDetermined
-        @unknown default:
-            updated = .denied
-        }
+        let updated = AlarmAuthorization(await center.notificationSettings().authorizationStatus)
         setAuthorization(updated)
         return updated
     }
@@ -155,8 +135,8 @@ final class NotificationAlarmBackend: NSObject, AlarmBackend, UNUserNotification
         } else {
             content.sound = .default
         }
-        content.categoryIdentifier = Self.categoryID
-        content.threadIdentifier = Self.categoryID
+        content.categoryIdentifier = AppNotifications.categoryID
+        content.threadIdentifier = AppNotifications.categoryID
         content.interruptionLevel = .timeSensitive
         content.relevanceScore = 1
 
@@ -215,11 +195,15 @@ final class NotificationAlarmBackend: NSObject, AlarmBackend, UNUserNotification
 
     // MARK: - UNUserNotificationCenterDelegate
 
-    /// With the app open the alarm still shows up and rings.
+    /// With the app open the alarm still shows up and rings. The nudges don't: the
+    /// challenge is already on screen.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         let identifier = notification.request.identifier
+        if AppNotifications.isNudge(identifier) {
+            return []
+        }
         let date = notification.date
         await didDeliver(identifier: identifier, at: date)
         return [.banner, .list, .sound]
@@ -241,7 +225,7 @@ final class NotificationAlarmBackend: NSObject, AlarmBackend, UNUserNotification
 
     private func didReceive(action: String, identifier: String) async {
         if action == UNNotificationDismissActionIdentifier {
-            // Swiped away: stopped from the system UI, so it must come back.
+            // Swiped away (an alarm or a nudge): stopped from the system UI, so it must come back.
             if let id = UUID(uuidString: identifier) {
                 silenced[id] = Date()
             }

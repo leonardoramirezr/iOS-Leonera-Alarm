@@ -44,6 +44,10 @@ struct ChallengeSummary {
 ///   notification away), so instead of fighting that, the alarm simply comes back
 ///   until the challenge is completed. The chain lives in the system, so closing or
 ///   killing the app does not stop it.
+/// - When iOS tells the app the alarm was stopped without the challenge (or the
+///   challenge is left), the alarm doesn't wait for its next re-ring: urgent
+///   notifications come within seconds (`WakeNudges`) and the app keeps ringing on its
+///   own in the background (`AlarmAudioPlayer.ringInBackground`) until it is opened.
 @MainActor
 final class AlarmController: ObservableObject {
     static let shared = AlarmController()
@@ -55,11 +59,15 @@ final class AlarmController: ObservableObject {
     @Published private(set) var hasAlertingAlarm = false
     @Published var challenge: ChallengeRequest?
     @Published var notice: String?
+    /// Whether iOS lets the app send the notifications that follow a stopped alarm. Only
+    /// tracked with AlarmKit: on iOS 18 to 25 it is the alarms' own permission.
+    @Published private(set) var nudgeAuthorization = AlarmAuthorization.authorized
 
     let sounds = SoundLibrary.shared
     /// AlarmKit (iOS 26 or later); otherwise the alarms are local notifications.
     let usesAlarmKit: Bool
     private let backend: any AlarmBackend
+    private let nudges: WakeNudges
     private static let storageKey = "vigilia.state.v1"
     private var calendar: Calendar { Calendar.autoupdatingCurrent }
     private var operations: Task<Void, Never>?
@@ -70,6 +78,7 @@ final class AlarmController: ObservableObject {
 
     private init() {
         let backend: any AlarmBackend
+        let usesAlarmKit: Bool
         if #available(iOS 26.0, *) {
             backend = AlarmKitBackend()
             usesAlarmKit = true
@@ -78,6 +87,10 @@ final class AlarmController: ObservableObject {
             usesAlarmKit = false
         }
         self.backend = backend
+        self.usesAlarmKit = usesAlarmKit
+        // On iOS 18 to 25 the notification backend is the notification center's delegate
+        // and handles the nudges along with the alarms.
+        nudges = WakeNudges(handlesResponses: usesAlarmKit)
         state = VigiliaState()
         authorization = backend.authorization
         loadState()
@@ -154,11 +167,34 @@ final class AlarmController: ObservableObject {
     func sceneDidBecomeActive() {
         loadState()
         startObserving()
+        // Back on screen: the challenge takes over from the ring in the background and
+        // the notifications.
+        AlarmAudioPlayer.shared.stopBackgroundRing()
+        nudges.cancel()
         now = Date()
         authorization = backend.authorization
         refreshAlerting()
         presentChallengeIfNeeded()
         reconcileSoon(after: 0)
+        refreshNudgeAuthorization()
+    }
+
+    /// With AlarmKit the notifications need a permission of their own. Installs from before
+    /// it was needed are asked once, when the alarm is on and nothing is ringing.
+    private func refreshNudgeAuthorization() {
+        guard usesAlarmKit else { return }
+        Task {
+            var current = await self.nudges.authorization()
+            if current == .notDetermined, self.authorization == .authorized, self.state.settings.isEnabled,
+               self.challenge == nil, !self.isAlarmRinging {
+                current = await self.nudges.requestAuthorizationIfNeeded()
+            }
+            self.nudgeAuthorization = current
+        }
+    }
+
+    func requestNudgeAuthorization() {
+        Task { self.nudgeAuthorization = await self.nudges.requestAuthorizationIfNeeded() }
     }
 
     /// Called every few seconds while the app is on screen.
@@ -316,15 +352,19 @@ final class AlarmController: ObservableObject {
 
     func ensureAuthorized() async -> Bool {
         let current = await backend.updateAuthorization()
+        let result: AlarmAuthorization
         switch current {
         case .authorized, .denied:
-            authorization = current
-            return current == .authorized
+            result = current
         case .notDetermined:
-            let result = await backend.requestAuthorization()
-            authorization = result
-            return result == .authorized
+            result = await backend.requestAuthorization()
         }
+        authorization = result
+        if usesAlarmKit, result == .authorized {
+            // The notifications that follow a stopped alarm (see `WakeNudges`).
+            nudgeAuthorization = await nudges.requestAuthorizationIfNeeded()
+        }
+        return result == .authorized
     }
 
     // MARK: - Test alarm
@@ -364,8 +404,10 @@ final class AlarmController: ObservableObject {
     // MARK: - Challenge
 
     /// The alarm was stopped from the system UI (Stop slider, buttons, the
-    /// notification swiped away). Unless the
-    /// challenge is done, make sure it rings again within a minute.
+    /// notification swiped away). Unless the challenge is done, make sure it rings again
+    /// within a minute and, unless the app is on screen (then the challenge already is),
+    /// don't leave that minute quiet: urgent notifications start right away and the app
+    /// keeps ringing on its own in the background until it is opened.
     func alarmStoppedFromSystemUI() async {
         await enqueue {
             self.loadState()
@@ -373,18 +415,50 @@ final class AlarmController: ObservableObject {
             guard self.isStateLoaded, let session = self.state.activeSession(at: now, calendar: self.calendar) else { return }
             let limit = session.isTest ? AlarmRules.testSessionWindow : AlarmRules.maxSessionLength
             guard now.timeIntervalSince(session.occurrence) < limit else { return }
+            let sound = self.ringingSound(for: session)
             let ringsSoon = self.state.retries.contains {
                 $0.occurrence.isSameInstant(as: session.occurrence)
                     && $0.fireDate > now.addingTimeInterval(15)
                     && $0.fireDate <= now.addingTimeInterval(90)
             }
             if !ringsSoon {
-                await self.scheduleRetries(
-                    for: session.occurrence,
-                    at: [now.addingTimeInterval(60)],
-                    sound: self.soundInfo(for: session.occurrence)?.file)
+                await self.scheduleRetries(for: session.occurrence, at: [now.addingTimeInterval(60)], sound: sound)
             }
+            guard UIApplication.shared.applicationState != .active else { return }
+            self.startBackgroundRing(for: session)
+            await self.nudges.schedule(sound: sound, isTest: session.isTest)
         }.value
+    }
+
+    /// The wake-up challenge was left for the Home Screen, another app or the lock screen:
+    /// the same as stopping the alarm, so it keeps ringing until the person comes back.
+    func challengeWasLeft(_ request: ChallengeRequest) {
+        guard case .wake(let occurrence, let isTest) = request.purpose else { return }
+        // Right away, while iOS still lets the app start playing (and the sound keeps the
+        // app running for the rest).
+        startBackgroundRing(for: ActiveSession(occurrence: occurrence, isTest: isTest))
+        Task { await self.alarmStoppedFromSystemUI() }
+    }
+
+    /// The app rings on its own while it is in the background, until it is back on
+    /// screen, the challenge is done or `AlarmRules.backgroundRingLimit` passes.
+    private func startBackgroundRing(for session: ActiveSession) {
+        guard UIApplication.shared.applicationState != .active, let sound = ringingSound(for: session) else { return }
+        let occurrence = session.occurrence
+        AlarmAudioPlayer.shared.ringInBackground(sound, for: AlarmRules.backgroundRingLimit) { [weak self] in
+            guard let self else { return false }
+            return UIApplication.shared.applicationState != .active
+                && !self.state.isCompleted(occurrence)
+                && self.state.activeSession(at: Date(), calendar: self.calendar) != nil
+        }
+    }
+
+    /// The sound a session rings with: a test keeps the one it was scheduled with.
+    private func ringingSound(for session: ActiveSession) -> String? {
+        if session.isTest, let test = state.test, test.occurrence.isSameInstant(as: session.occurrence), let sound = test.sound {
+            return sound
+        }
+        return soundInfo(for: session.occurrence)?.file
     }
 
     func openChallengeFromAlarm() {
@@ -441,6 +515,7 @@ final class AlarmController: ObservableObject {
                 WakeRecord(occurrence: occurrence, completedAt: now, solved: summary.solved, mistakes: summary.mistakes, isTest: isTest,
                            sound: soundTitle(forWake: occurrence, isTest: isTest)))
             save()
+            nudges.cancel()
             enqueue {
                 self.stopRingingAlarms()
                 self.cancelRetries { $0.occurrence.isSameInstant(as: occurrence) }
