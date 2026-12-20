@@ -4,7 +4,7 @@ An iPhone alarm (iOS 18 or later) built with **AlarmKit**, the alarm framework A
 
 - ⏰ **The same time every day, or a different time for each day** (for example, 6:30 on weekdays and 9:00 on weekends).
 - 🔊 **A different sound every day** so you don't get used to it: there are 90 sounds synthesized from scratch, all different from one another, and none repeats until all of them have been used (about three months).
-- 🚫 **No snooze.** The alarm has no snooze button, and if you stop it from the lock screen, with the hardware buttons, or by closing the app, **it rings again**.
+- 🚫 **No snooze.** The alarm has no snooze button, and if you stop it from the lock screen, with the hardware buttons, or by closing the app, **it rings again**. Stopping it doesn't even buy a quiet minute: 2 seconds later an urgent notification arrives and the app keeps ringing on its own, even on silent, until you open it.
 - 🧠 **To really turn it off you have to do mental math for 15 seconds to 10 minutes, or solve 3 to 100 operations** (your choice). Time only moves forward while you answer correctly. You also choose the difficulty: operations with 1-, 2-, or 3-digit numbers.
 - 🌙 **Already awake?** Starting 3 hours before it rings you can turn off that alarm by doing the same challenge from the app. Only that one occurrence is skipped.
 - 📈 **Wake-up statistics:** what time the alarm rang, what time you turned it off, and how long it took you, with averages, percentiles, and charts of how they have changed, by weekday or for the whole week, counting all time, the last year, month, or week.
@@ -24,7 +24,7 @@ It can be built in two ways: on **GitHub Actions** (no Mac needed), which signs 
 | Use AlarmKit | ✅ Yes, on iOS 26 or later | iOS schedules the alarms through `AlarmManager`: they ring with the iPhone on silent, in a Focus, with the app closed, and after a restart. |
 | Work on iOS 18 | ⚠️ Yes, with limits | Without AlarmKit the alarms are time-sensitive local notifications: they ring with the app closed and after a restart, but **not with the iPhone on silent** (it only vibrates). See [iOS 18](#ios-18-notifications-instead-of-alarmkit). |
 | A different sound every day | ✅ Yes | 90 custom sounds in a shuffled rotation. The same sound never plays two days in a row. |
-| No snooze, not even by closing the app | ✅ Yes, with a caveat | iOS **always** shows a control to stop the alarm and the hardware buttons stop it too; no app can remove that. Extreme Alarm handles it by making the alarm **ring again** (every minute and then further apart, for an hour) until you complete the challenge. Those repeats are already scheduled in iOS, so closing or killing the app does not stop them. |
+| No snooze, not even by closing the app | ✅ Yes, with a caveat | iOS **always** shows a control to stop the alarm and the hardware buttons stop it too; no app can remove that. Extreme Alarm handles it by making the alarm **ring again** (every minute and then further apart, for an hour) until you complete the challenge. Those repeats are already scheduled in iOS, so closing or killing the app does not stop them. In between, right after you stop it, urgent notifications start coming and the app keeps ringing in the background, even on silent, until you open it (see [Stopping it without the challenge](#stopping-it-without-the-challenge)). |
 | Ring at full volume even if the volume is low | ⚠️ Partial | **During the challenge, yes:** if you stop answering correctly, the alarm rings again inside the app and raises the iPhone volume to the maximum (on its speaker). **With the iPhone locked, no:** AlarmKit rings at the iOS ringtone and alerts volume and no app can raise it; you have to leave it at the maximum and turn off "Change with Buttons". See [Volume](#volume). |
 | Turn it off with a 1-minute mental exercise | ✅ Yes | 1 minute of mental math (or 15 s to 10 min, or 3 to 100 operations, if you choose); the clock pauses if you stop answering and each mistake subtracts 5 s. |
 | Build without Xcode | ⚠️ Partial | **GitHub Actions: yes, with no Mac and no Xcode on your side.** **Locally:** you need a Mac with Xcode *installed* (you never open it and there is no `.xcodeproj`). Without Xcode installed it is not possible: the iOS SDK only ships inside Xcode. |
@@ -38,7 +38,7 @@ It can be built in two ways: on **GitHub Actions** (no Mac needed), which signs 
 ### The alarms
 - For each chosen weekday a weekly alarm is scheduled in AlarmKit, **at that day's time** and with **the sound assigned to that date**. With «Misma hora todos los días» ("Same time every day") on, every day uses a single time; turning it off lets you choose the time of each day separately (and if you turn it back on, the per-day times are kept for next time). Every time you open the app (and you open it daily, because that's where the challenge happens) the alarms are readjusted so the sounds keep rotating. If you didn't open the app for a week, 7 different sounds would still play.
 - Behind each alarm there is a **chain of repeats** already scheduled in iOS: at 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 30, 45, and 60 minutes. It is only cancelled when you complete the challenge.
-- If you stop the alarm from the lock screen, Extreme Alarm also schedules another repeat in 1 minute (if iOS runs its "stop" action; sometimes it doesn't, which is why the chain exists).
+- If you stop the alarm from the lock screen, Extreme Alarm also schedules another repeat in 1 minute (if iOS runs its "stop" action; sometimes it doesn't, which is why the chain exists), and it doesn't leave that minute quiet: see [Stopping it without the challenge](#stopping-it-without-the-challenge).
 - The alert has a single extra button, **«Resolver reto»** ("Solve challenge"), which opens the app directly in the challenge.
 
 ### iOS 18: notifications instead of AlarmKit
@@ -49,10 +49,24 @@ What changes on iOS 18:
 - **With the iPhone on silent it only vibrates.** Only AlarmKit and *critical alerts* (an entitlement Apple only grants to some apps) can ring on silent. Leave the iPhone with sound at night.
 - **In a Focus** (such as Sleep) it only rings if that Focus lets time-sensitive notifications through (Settings › Focus › the Focus › Apps › Extreme Alarm, or "Time Sensitive Notifications" on).
 - It plays at the ringtone and alerts volume, like AlarmKit, and each sound plays once (28 s): the chain of repeats makes it come back every minute.
-- There is no Stop control: **swiping the notification away** counts as stopping it, and it rings again in a minute. Tapping it or its **«Resolver reto»** ("Solve challenge") button opens the challenge.
+- There is no Stop control: **swiping the notification away** counts as stopping it: urgent notifications come right away, the app keeps ringing in the background (this one does sound on silent), and it rings again in a minute (see [Stopping it without the challenge](#stopping-it-without-the-challenge)). Tapping it or its **«Resolver reto»** ("Solve challenge") button opens the challenge.
 - With the app open, the notification still shows up and rings.
 - iOS keeps at most 64 pending notifications per app; Extreme Alarm uses fewer than 50.
 - Time-sensitive notifications need the `com.apple.developer.usernotifications.time-sensitive` entitlement ([`Vigilia.entitlements`](Vigilia.entitlements)), which the GitHub Actions signature includes. An IPA signed with Sideloadly, AltStore, or SideStore may not include it; then the notifications are normal ones and a Focus silences them.
+
+### Stopping it without the challenge
+When iOS tells Extreme Alarm that the alarm was stopped (the Stop control on iOS 26 or later, swiping the notification away on iOS 18) and its challenge isn't done, the alarm doesn't wait quietly for its next repeat:
+
+- **Urgent notifications** ([`src/App/WakeNudges.swift`](src/App/WakeNudges.swift)): 2 seconds later a time-sensitive notification arrives with the day's sound, «Detuviste la alarma, pero no el reto» ("You stopped the alarm, but not the challenge"), and another one at 20, 40, and 60 seconds. Each one lights up the screen and plays the sound again. Tapping one opens the challenge; swiping it away counts as stopping the alarm again. A new round replaces the previous one, so they don't pile up.
+- **The app keeps ringing in the background** (`ringInBackground` in [`src/App/AlarmAudioPlayer.swift`](src/App/AlarmAudioPlayer.swift)): the app itself plays the day's sound in a loop and vibrates, **ignoring the silent switch**, until you open it (then the challenge takes over) or for up to 10 minutes (each new stop starts them over). It tries to raise the volume to the maximum, like during the challenge, but iOS may not allow that from the background; then it plays at the music and video volume you have. It relies on the `audio` background mode ([`Info.plist`](Info.plist)) and an audio session that mixes with other audio, the only kind iOS lets an app start from the background.
+- **The repeat in iOS still comes within a minute**, as before. Repeats stay at least a minute apart on purpose: other developers report that AlarmKit alarms that ring in the same minute can stay silent ([Apple Developer Forums](https://developer.apple.com/forums/thread/855535)), so the gap is filled with notifications and the app's own sound instead of more alarms.
+- The same happens if you **leave the app during the challenge** (the Home Screen, another app, or locking the iPhone): the challenge starts over and the alarm keeps ringing from the app until you come back.
+- None of this happens while the app is on screen: the challenge is already there.
+- On iOS 26 or later the notifications need the **Notifications** permission on top of the Alarms one. The app asks for it when you allow alarms (or the next time you open it with the alarm on), and the main screen shows a button while it's missing. To get through a Focus such as Sleep, the Focus has to let Extreme Alarm's time-sensitive notifications through.
+
+Limits:
+- It only starts when iOS runs the app's stop action (or tells it that the notification was swiped away); when it doesn't, only the chain of repeats is left.
+- **Force-quitting the app** from the app switcher stops its ring from the background. The notifications already scheduled and the repeats in iOS still come.
 
 ### The sounds
 There are 90 and all of them are synthesized from scratch with [`scripts/generate_sounds.py`](scripts/generate_sounds.py), with no recordings or third-party audio. Each one has its own timbre, rhythm, and pitch, and none of them imitates an emergency siren or alarm, or sounds like gunfire: waking up to something that sounds like an emergency or a shooting is needlessly scary.
@@ -86,7 +100,7 @@ To listen to them without building the app: `make sounds` generates them as WAV 
 - A mistake subtracts 5 s; skipping an operation does too.
 - **Number of operations** (also in the alarm settings): turning on «Reto por número de operaciones» ("Challenge by number of operations") replaces the duration with a number of operations to solve, from **3 to 100** (10 is the default); the duration is kept but not used until you turn it off. The operations get harder the same way: simple ones first and the hardest at the end. Only correct answers count, never time; a mistake or a skipped operation subtracts one.
 - If you go that same amount of time without a correct answer (15 s, or 25 s with 3 digits), whether the challenge counts time or operations, **the alarm rings again inside the app**, at full volume, until your next correct answer (see [Volume](#volume)). The challenge to unlock the settings and the one to turn the alarm off early don't ring.
-- If you leave the app the challenge starts over, and if you close it, the alarm rings again in a little over a minute.
+- If you leave the app the challenge starts over and the alarm keeps ringing from the app until you come back (see [Stopping it without the challenge](#stopping-it-without-the-challenge)); if you close it, the alarm rings again in a little over a minute.
 
 ### Volume
 There are two different volumes and the app can only control one:
@@ -95,6 +109,7 @@ There are two different volumes and the app can only control one:
 |---|---|---|
 | The AlarmKit alarm (lock screen, Dynamic Island, every repeat), or the notification on iOS 18 | iOS **Ringtone and Alerts** | ❌ No. Apple provides no API for that ([confirmed by an Apple engineer](https://developer.apple.com/forums/thread/821315)). On iOS 18, on silent it only vibrates. |
 | Inside the app, when the alarm rings again during the challenge | Music and video volume | ✅ Yes: it raises it to the maximum |
+| From the background, after you stop the alarm without the challenge or leave the challenge | Music and video volume (it ignores silent mode) | ⚠️ It tries, but iOS may not allow it from the background |
 
 **Why it sometimes only vibrates:** with **"Change with Buttons"** on (Settings › Sounds & Haptics), the volume buttons change the ringtone and alerts volume when nothing is playing, so lowering the music volume also lowers the alarm's. At its lowest, the alarm vibrates and shows on screen, but can barely be heard. To make it always ring loudly, in **Settings › Sounds & Haptics**:
 1. Turn off **"Change with Buttons"**: the buttons then only change the music and video volume.
@@ -166,6 +181,7 @@ Schedules a test alarm in 1 minute that behaves just like the real one (repeats 
 - **The iOS "Stop" control can't be removed** and the hardware buttons stop the alarm (on iOS 18, the notification can be swiped away). That's why the strategy is to make it come back, not to make it impossible to touch.
 - **On iOS 18 the alarm doesn't ring with the iPhone on silent**, and a Focus silences it unless it allows time-sensitive notifications. See [iOS 18](#ios-18-notifications-instead-of-alarmkit).
 - **The AlarmKit alarm volume is set by iOS** (Ringtone and Alerts), not by the app. If it's low, the alarm with the iPhone locked rings quietly or only vibrates. See [Volume](#volume).
+- **Force-quitting the app** stops its own ring from the background after you stop the alarm; the repeats scheduled in iOS still come.
 - **Uninstalling the app or removing its Alarms permission** (Settings › Extreme Alarm; Notifications on iOS 18) does turn it off. No app can prevent that.
 - AlarmKit custom sounds must last **less than 30 s** and, according to reports from other developers, may play only once instead of repeating. That's why each sound lasts 28 s and the alarm rings again every minute.
 - Apple states that apps **hidden or locked with Face ID** can't use AlarmKit: don't hide or lock Extreme Alarm.
@@ -319,7 +335,7 @@ With a **free Apple ID** you can sign apps for your own devices. The tools below
 | Bundle ID | Fixed: `com.leonardoramirezr.leoneraalarm` (don't change it) |
 | Display name | `CFBundleDisplayName` in [`Info.plist`](Info.plist) (`Extreme Alarm`, the name under the icon; the App Store name, `Extreme Alarm by Leonera Labs`, is set in App Store Connect) |
 | Version (local) | `VERSION=… make build` |
-| Repeats, session length, unlocking, how early it can be turned off | `AlarmRules` in [`src/Core/AlarmMath.swift`](src/Core/AlarmMath.swift) |
+| Repeats, the notifications after stopping it, how long the app rings in the background, session length, unlocking, how early it can be turned off | `AlarmRules` in [`src/Core/AlarmMath.swift`](src/Core/AlarmMath.swift) |
 | Penalties, time per answer, possible challenge durations and numbers of operations | `ChallengeRules`, `ChallengeDuration` and `ChallengeOperationCount` in [`src/Core/MathChallenge.swift`](src/Core/MathChallenge.swift) |
 | Operation types for each difficulty | `ProblemFactory` in [`src/Core/MathChallenge.swift`](src/Core/MathChallenge.swift) |
 | Statistics | [`src/Core/WakeStatistics.swift`](src/Core/WakeStatistics.swift) |
