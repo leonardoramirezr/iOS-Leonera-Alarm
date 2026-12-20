@@ -322,7 +322,7 @@ struct HomeView: View {
                     Text("• Y no te deja ese minuto en paz: a los 2 segundos llega una notificación urgente con sonido (y otra cada 20 segundos), y la app sigue sonando por su cuenta, aunque el iPhone esté en silencio, hasta que la abras.")
                     Text("• Para apagarla de verdad abre Extreme Alarm (botón «Resolver reto») y haz el reto de cálculo mental. El tiempo solo avanza mientras respondes bien y cada error resta 5 segundos.")
                     Text("• Eliges la dificultad del reto (operaciones con números de 1, 2 o 3 dígitos) y cuánto dura: de 15 segundos a 10 minutos.")
-                    Text("• Con «Reto por número de operaciones» eliges cuántas resolver (de 3 a 100) en lugar de la duración; cada error o salto resta una. Igual que por tiempo, empiezan sencillas y las más difíciles quedan al final.")
+                    Text("• Con «Reto por número de operaciones» eliges cuántas resolver (de 3 a 20, con − y + o tocando el número para escribirlo) en lugar de la duración; cada error o salto resta una. Igual que por tiempo, empiezan sencillas y las más difíciles quedan al final.")
                     Text("• Con «Cambiar siguiente alarma» eliges otra hora solo para la próxima alarma; ese día suena solo a esa hora y los demás días siguen igual.")
                     Text("• Desde 3 horas antes de que suene puedes desactivar esa alarma haciendo el mismo reto desde la app. Solo se salta esa vez; las siguientes suenan como siempre.")
                     Text("• Si durante el reto te quedas 15 s sin acertar (25 s con 3 dígitos), la alarma vuelve a sonar dentro de la app hasta tu siguiente respuesta correcta, a todo volumen en la bocina del iPhone aunque lo hayas bajado.")
@@ -471,26 +471,92 @@ struct HomeView: View {
     }
 }
 
+/// Minus and plus buttons around the number; tapping the number opens the numeric
+/// keypad to type it. A typed number is clamped to the allowed range when editing ends.
 struct OperationCountPicker: View {
     @Binding var selection: ChallengeOperationCount
     @Environment(\.isEnabled) private var isEnabled
+    @State private var draft = ""
+    @FocusState private var isTyping: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker(selection: $selection) {
-                ForEach(ChallengeOperationCount.allCases) { count in
-                    Text(count.title).tag(count)
-                }
-            } label: {
+            HStack(spacing: 12) {
                 Label("Operaciones a resolver", systemImage: "number")
                     .foregroundStyle(isEnabled ? Color.primary : Color.secondary)
+                Spacer(minLength: 0)
+                stepButton("minus.circle.fill", label: "Una menos", enabled: selection.canDecrement) {
+                    $0.decremented
+                }
+                TextField("", text: $draft)
+                    .keyboardType(.numberPad)
+                    .focused($isTyping)
+                    .multilineTextAlignment(.center)
+                    .font(.title3.monospacedDigit().weight(.semibold))
+                    .frame(width: 44)
+                    .padding(.vertical, 4)
+                    .background(Color.secondary.opacity(isTyping ? 0.2 : 0.1), in: RoundedRectangle(cornerRadius: 8))
+                    .accessibilityLabel("Operaciones a resolver")
+                    .onChange(of: draft) { _, text in
+                        let digits = String(text.filter(\.isNumber).prefix(2))
+                        if digits != text { draft = digits }
+                    }
+                    .onSubmit { commit() }
+                stepButton("plus.circle.fill", label: "Una más", enabled: selection.canIncrement) {
+                    $0.incremented
+                }
             }
-            .pickerStyle(.menu)
-            Text("Respuestas correctas para completar el reto; cada error o salto resta una.")
+            Text("De \(ChallengeOperationCount.range.lowerBound) a \(ChallengeOperationCount.range.upperBound) respuestas correctas para completar el reto; cada error o salto resta una.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
+        .onAppear { showSelection() }
+        .onChange(of: selection) { _, _ in
+            if !isTyping { showSelection() }
+        }
+        .onChange(of: isTyping) { _, typing in
+            if !typing { commit() }
+        }
+        .toolbar {
+            if isTyping {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Listo") { isTyping = false }
+                }
+            }
+        }
+    }
+
+    private func stepButton(_ symbol: String, label: String, enabled: Bool,
+                            step: @escaping (ChallengeOperationCount) -> ChallengeOperationCount) -> some View {
+        Button {
+            // A number being typed is the one to step from.
+            let base = isTyping ? (Int(draft).map { ChallengeOperationCount($0) } ?? selection) : selection
+            selection = step(base)
+            showSelection()
+            isTyping = false
+        } label: {
+            Image(systemName: symbol)
+                .font(.title2)
+        }
+        // Borderless so each button of the row takes its own taps inside a Form.
+        .buttonStyle(.borderless)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
+    /// An empty field keeps the current number; any other is clamped to the range.
+    private func commit() {
+        if let value = Int(draft) {
+            selection = ChallengeOperationCount(value)
+        }
+        // The controller may ignore the change (an alarm ringing), so show what it kept.
+        showSelection()
+    }
+
+    private func showSelection() {
+        draft = "\(selection.rawValue)"
     }
 }
 

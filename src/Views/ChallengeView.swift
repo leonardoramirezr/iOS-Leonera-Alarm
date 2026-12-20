@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Fifteen seconds to ten minutes of mental arithmetic, or three to a hundred operations. It is the
+/// Fifteen seconds to ten minutes of mental arithmetic, or three to twenty operations. It is the
 /// only way to turn the alarm off (also in advance, before it rings) or to unlock the settings while
 /// the alarm is enabled.
 struct ChallengeView: View {
