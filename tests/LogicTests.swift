@@ -221,7 +221,7 @@ struct LogicTests {
 
     static func testOperationsChallenge() {
         let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
-        let rules = ChallengeRules(difficulty: .twoDigits, goal: .operations(.five))
+        let rules = ChallengeRules(difficulty: .twoDigits, goal: .operations(ChallengeOperationCount(5)))
         expect(rules.countsOperations && !ChallengeRules().countsOperations, "only an operations goal counts operations")
         expect(rules.target == 5 && rules.wrongPenalty == 1 && rules.skipPenalty == 1, "a mistake or a skip costs one operation")
         for difficulty in ChallengeDifficulty.allCases {
