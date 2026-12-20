@@ -1,0 +1,18 @@
+{
+  "tag": "build-77-24d7124",
+  "version": "0.17.0",
+  "build_number": "77",
+  "run_number": 77,
+  "stable": false,
+  "branch": "claude/adoring-lovelace-z7p9w5",
+  "commit": "24d712470584950cc67fd9e98d8665804e7fb51e",
+  "commit_title": "Check the top level only on the counts with known seeds",
+  "bundle_id": "com.leonardoramirezr.leoneraalarm",
+  "title": "Extreme Alarm by Leonera Labs",
+  "date": "2026-12-20T13:35:52Z",
+  "ipa": "Vigilia.ipa",
+  "run_url": "https://github.com/leonardoramirezr/iOS-Leonera-Alarm/actions/runs/50631742210",
+  "release_url": "https://github.com/leonardoramirezr/iOS-Leonera-Alarm/releases/tag/build-77-24d7124",
+  "manifest_url": "https://leonardoramirezr.github.io/iOS-Leonera-Alarm/build-77-24d7124/manifest.plist",
+  "install_url": "itms-services://?action=download-manifest&url=https%3A%2F%2Fleonardoramirezr.github.io%2FiOS-Leonera-Alarm%2Fbuild-77-24d7124%2Fmanifest.plist"
+}

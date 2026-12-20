@@ -1,0 +1,18 @@
+{
+  "tag": "0.17.0",
+  "version": "0.17.0",
+  "build_number": "74",
+  "run_number": 74,
+  "stable": true,
+  "branch": "main",
+  "commit": "c75e7282327239bac8f93c2bb4ce3a66bcc1d45b",
+  "commit_title": "Más insistente al detener la alarma sin hacer el reto (#27)",
+  "bundle_id": "com.leonardoramirezr.leoneraalarm",
+  "title": "Extreme Alarm by Leonera Labs",
+  "date": "2026-12-20T13:27:25Z",
+  "ipa": "Vigilia.ipa",
+  "run_url": "https://github.com/leonardoramirezr/iOS-Leonera-Alarm/actions/runs/50630877565",
+  "release_url": "https://github.com/leonardoramirezr/iOS-Leonera-Alarm/releases/tag/0.17.0",
+  "manifest_url": "https://leonardoramirezr.github.io/iOS-Leonera-Alarm/0.17.0/manifest.plist",
+  "install_url": "itms-services://?action=download-manifest&url=https%3A%2F%2Fleonardoramirezr.github.io%2FiOS-Leonera-Alarm%2F0.17.0%2Fmanifest.plist"
+}

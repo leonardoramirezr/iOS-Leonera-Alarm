@@ -1,0 +1,18 @@
+{
+  "tag": "build-71-8bf42cc",
+  "version": "0.15.0",
+  "build_number": "71",
+  "run_number": 71,
+  "stable": false,
+  "branch": "claude/funny-euler-szez9g",
+  "commit": "8bf42ccee970c2e9e348b1db003ba2c511fa8ae8",
+  "commit_title": "Reto por número de operaciones",
+  "bundle_id": "com.leonardoramirezr.leoneraalarm",
+  "title": "Extreme Alarm by Leonera Labs",
+  "date": "2026-12-16T15:33:06Z",
+  "ipa": "Vigilia.ipa",
+  "run_url": "https://github.com/leonardoramirezr/iOS-Leonera-Alarm/actions/runs/49830959837",
+  "release_url": "https://github.com/leonardoramirezr/iOS-Leonera-Alarm/releases/tag/build-71-8bf42cc",
+  "manifest_url": "https://leonardoramirezr.github.io/iOS-Leonera-Alarm/build-71-8bf42cc/manifest.plist",
+  "install_url": "itms-services://?action=download-manifest&url=https%3A%2F%2Fleonardoramirezr.github.io%2FiOS-Leonera-Alarm%2Fbuild-71-8bf42cc%2Fmanifest.plist"
+}
