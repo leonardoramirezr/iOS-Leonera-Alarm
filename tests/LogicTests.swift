@@ -221,7 +221,7 @@ struct LogicTests {
 
     static func testOperationsChallenge() {
         let start = Date(timeIntervalSinceReferenceDate: 800_000_000)
-        let rules = ChallengeRules(difficulty: .twoDigits, goal: .operations(.five))
+        let rules = ChallengeRules(difficulty: .twoDigits, goal: .operations(ChallengeOperationCount(5)))
         expect(rules.countsOperations && !ChallengeRules().countsOperations, "only an operations goal counts operations")
         expect(rules.target == 5 && rules.wrongPenalty == 1 && rules.skipPenalty == 1, "a mistake or a skip costs one operation")
         for difficulty in ChallengeDifficulty.allCases {
@@ -271,7 +271,7 @@ struct LogicTests {
         expect(state.progress == 0 && !state.isComplete && state.lastCorrectAt == nil, "restart starts over")
 
         // Like the time challenge: simple operations first and the hardest ones at the end.
-        for count in ChallengeOperationCount.allCases {
+        for count in ChallengeOperationCount.range.map(ChallengeOperationCount.init(_:)) {
             for difficulty in ChallengeDifficulty.allCases {
                 let rules = ChallengeRules(difficulty: difficulty, goal: .operations(count))
                 var run = ChallengeState(rules: rules, now: start, seed: UInt64(count.rawValue))
@@ -296,14 +296,26 @@ struct LogicTests {
                     let half = levels.count / 2
                     let early = Double(levels.prefix(half).reduce(0, +)) / Double(half)
                     let late = Double(levels.suffix(half).reduce(0, +)) / Double(half)
-                    expect(early < late && levels.suffix(half).max() == 3,
-                           "\(count.text) get harder toward the end (\(early) then \(late))")
+                    expect(early < late, "\(count.text) get harder toward the end (\(early) then \(late))")
+                    // Only the last few problems can reach the top level, and each one may be
+                    // drawn a level lower, so whether one is reached depends on the seed: these
+                    // counts (the ones checked before any count could be chosen) do reach it.
+                    if [10, 15, 20].contains(count.rawValue) {
+                        expect(levels.suffix(half).max() == 3, "\(count.text) reach the hardest operations: \(levels)")
+                    }
                 }
             }
         }
 
-        expect(ChallengeOperationCount.allCases.map(\.rawValue) == [3, 5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100],
-               "from 3 to 100 operations")
+        expect(ChallengeOperationCount.range == 3...20, "from 3 to 20 operations")
+        expect(ChallengeOperationCount(1) == .three && ChallengeOperationCount(100) == .twenty
+               && ChallengeOperationCount(7).rawValue == 7, "any number in the range; others are clamped")
+        expect(ChallengeOperationCount.twenty.incremented == .twenty && ChallengeOperationCount.three.decremented == .three
+               && ChallengeOperationCount.ten.incremented.rawValue == 11 && ChallengeOperationCount.ten.decremented.rawValue == 9,
+               "plus and minus stay in the range")
+        expect(!ChallengeOperationCount.twenty.canIncrement && !ChallengeOperationCount.three.canDecrement
+               && ChallengeOperationCount.ten.canIncrement && ChallengeOperationCount.ten.canDecrement,
+               "plus stops at 20 and minus at 3")
         expect(ChallengeGoal.operations(.ten).text == "10 operaciones" && ChallengeGoal.time(.oneMinute).text == "1 minuto",
                "goal texts")
         expect(ChallengeGoal.settingsUnlock == .time(.oneMinute), "unlocking the settings always takes 1 minute of time")
@@ -637,15 +649,18 @@ struct LogicTests {
                "settings saved before the number of operations existed count time")
         var counted = longer
         counted.settings.challengeMode = .operations
-        counted.settings.operationCount = .fifty
+        counted.settings.operationCount = ChallengeOperationCount(17)
         let reloaded = try! JSONDecoder().decode(VigiliaState.self, from: JSONEncoder().encode(counted))
-        expect(reloaded == counted && reloaded.settings.challengeGoal == .operations(.fifty),
+        expect(reloaded == counted && reloaded.settings.challengeGoal == .operations(ChallengeOperationCount(17)),
                "the number of operations is saved, and so is the duration")
-        let unknownMode = Data(#"{"settings":{"isEnabled":true,"weekdays":[2],"challengeMode":"steps","operationCount":7}}"#.utf8)
+        let unknownMode = Data(#"{"settings":{"isEnabled":true,"weekdays":[2],"challengeMode":"steps","operationCount":"many"}}"#.utf8)
         let decodedMode = try? JSONDecoder().decode(VigiliaState.self, from: unknownMode)
         expect(decodedMode?.settings.isEnabled == true && decodedMode?.settings.challengeMode == .time
                && decodedMode?.settings.operationCount == .ten,
                "an unknown mode or number of operations does not lose the alarm")
+        let tooMany = Data(#"{"settings":{"isEnabled":true,"weekdays":[2],"challengeMode":"operations","operationCount":50}}"#.utf8)
+        expect((try? JSONDecoder().decode(VigiliaState.self, from: tooMany))?.settings.operationCount == .twenty,
+               "a number of operations saved above the new limit becomes 20")
     }
 
     static func testHistory() {

@@ -66,25 +66,36 @@ enum ChallengeDuration: Int, Codable, CaseIterable, Identifiable {
 }
 
 /// How many operations the challenge has to count when it is completed by solving
-/// operations instead of by time. The raw value is the number of operations.
-enum ChallengeOperationCount: Int, Codable, CaseIterable, Identifiable {
-    case three = 3
-    case five = 5
-    case ten = 10
-    case fifteen = 15
-    case twenty = 20
-    case twentyFive = 25
-    case thirty = 30
-    case forty = 40
-    case fifty = 50
-    case sixty = 60
-    case eighty = 80
-    case hundred = 100
+/// operations instead of by time: any whole number in `range`. It is saved as that
+/// number; values outside the range (saved by an older or newer version) are clamped.
+struct ChallengeOperationCount: Codable, Hashable {
+    static let range = 3...20
 
-    var id: Int { rawValue }
+    static let three = ChallengeOperationCount(3)
+    static let ten = ChallengeOperationCount(10)
+    static let twenty = ChallengeOperationCount(20)
 
-    /// Short label for the picker.
-    var title: String { "\(rawValue)" }
+    let rawValue: Int
+
+    /// Clamps `value` to `range`.
+    init(_ value: Int) {
+        rawValue = min(max(value, Self.range.lowerBound), Self.range.upperBound)
+    }
+
+    init(from decoder: Decoder) throws {
+        self.init(try decoder.singleValueContainer().decode(Int.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    /// One more or one less, within `range`.
+    var incremented: ChallengeOperationCount { ChallengeOperationCount(rawValue + 1) }
+    var decremented: ChallengeOperationCount { ChallengeOperationCount(rawValue - 1) }
+    var canIncrement: Bool { rawValue < Self.range.upperBound }
+    var canDecrement: Bool { rawValue > Self.range.lowerBound }
 
     /// For sentences: "10 operaciones".
     var text: String { "\(rawValue) operaciones" }
